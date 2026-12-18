@@ -4,6 +4,8 @@ on:
   pull_request:
     paths:
       - '.github/workflows/sandbox-delivery.yml'
+      - 'scripts/check_delivery_plan.py'
+      - 'tests/test_delivery_plan.py'
   workflow_dispatch:
     inputs:
       operation:
@@ -102,9 +104,16 @@ jobs:
           [[ "$(aws sts get-caller-identity --query Account --output text)" == "$AWS_ACCOUNT" ]]
           [[ "$(aws s3api get-bucket-versioning --bucket "$STATE_BUCKET" --expected-bucket-owner "$AWS_ACCOUNT" --query Status --output text)" == Enabled ]]
           [[ "$(aws s3api get-public-access-block --bucket "$STATE_BUCKET" --expected-bucket-owner "$AWS_ACCOUNT" --output json | jq -r '.PublicAccessBlockConfiguration | to_entries | length == 4 and all(.value == true)')" == true ]]
-          cat > ci_backend_override.tf <<'EOF'
+          cat > ci_backend.tf <<'EOF'
           terraform {
             backend "s3" {}
+          }
+          resource "terraform_data" "github_sandbox_owner" {
+            input = {
+              account   = var.target_account_id
+              project   = var.project
+              state_key = "github-sandbox/gha-data-demo/terraform.tfstate"
+            }
           }
           EOF
           if ! terraform init -input=false \
@@ -121,16 +130,8 @@ jobs:
             echo "::error::Terraform planning failed. Verify AWS permissions, quotas, backend settings, and state."
             exit 1
           fi
-          terraform show -json "$RUNNER_TEMP/data-demo.tfplan" | jq -e --arg operation "$OPERATION" '
-            [.resource_changes[]? | select(.mode == "managed") | .change.actions] as $actions |
-            if $operation == "deploy" and any($actions[]; . != ["no-op"] and . != ["create"])
-            then error("Deploy is create-only: the plan includes an update or deletion")
-            elif $operation == "destroy" and any($actions[]; . != ["no-op"] and . != ["delete"])
-            then error("Destroy plan includes actions other than deletion")
-            else {create: ([$actions[] | select(index("create"))] | length),
-                  update: ([$actions[] | select(index("update"))] | length),
-                  delete: ([$actions[] | select(index("delete"))] | length)}
-            end' | tee -a "$GITHUB_STEP_SUMMARY"
+          terraform show -json "$RUNNER_TEMP/data-demo.tfplan" | \
+            python3 scripts/check_delivery_plan.py "$OPERATION" "$AWS_ACCOUNT" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Apply only the checked plan
         if: inputs.operation == 'deploy' || inputs.operation == 'destroy'
         shell: bash
@@ -149,5 +150,5 @@ jobs:
         if: always()
         shell: bash
         run: |
-          rm -f -- ci_backend_override.tf "${RUNNER_TEMP}/data-demo.tfplan" \
+          rm -f -- ci_backend.tf "${RUNNER_TEMP}/data-demo.tfplan" \
             "${RUNNER_TEMP}/tf-init.log" "${RUNNER_TEMP}/tf-plan.log" "${RUNNER_TEMP}/tf-apply.log"
