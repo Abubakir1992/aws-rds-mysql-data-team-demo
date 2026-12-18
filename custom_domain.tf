@@ -25,12 +25,13 @@ locals {
 }
 
 data "aws_route53_zone" "app" {
-  count   = local.custom_domain_enabled ? 1 : 0
-  zone_id = var.custom_domain.zone_id
+  count        = local.custom_domain_enabled ? 1 : 0
+  zone_id      = var.custom_domain.zone_id
+  private_zone = false
 
   lifecycle {
     postcondition {
-      condition = !self.private_zone && (
+      condition = self.private_zone == false && (
         var.custom_domain.hostname == trimsuffix(self.name, ".") ||
         endswith(var.custom_domain.hostname, ".${trimsuffix(self.name, ".")}")
       )
