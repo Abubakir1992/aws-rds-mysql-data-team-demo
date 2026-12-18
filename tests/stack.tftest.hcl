@@ -18,10 +18,10 @@ mock_provider "aws" {
   }
   mock_resource "aws_apigatewayv2_domain_name" {
     defaults = {
-      domain_name_configuration = [{
+      domain_name_configuration = {
         target_domain_name = "d-mock.execute-api.us-east-1.amazonaws.com"
         hosted_zone_id     = "ZMOCKGATEWAY"
-      }]
+      }
     }
   }
   mock_data "aws_availability_zones" {
