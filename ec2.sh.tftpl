@@ -1,0 +1,49 @@
+#!/bin/bash
+set -euo pipefail
+mkdir -p /mnt/team-ebs /mnt/team-efs /var/log/team-app
+touch /var/log/team-storage.log /var/log/team-app/application.log
+dnf -y install amazon-efs-utils amazon-cloudwatch-agent rsyslog audit
+cat >/etc/rsyslog.d/50-team.conf <<'CONF'
+*.*;authpriv.none /var/log/team-system.log
+authpriv.* /var/log/team-auth.log
+CONF
+systemctl enable --now rsyslog auditd
+cat >/opt/team-cloudwatch.json <<'JSON'
+{
+  "agent": {"region": "${log_region}"},
+  "logs":{"logs_collected":{"files":{"collect_list":[
+    {"file_path":"/var/log/cloud-init-output.log","log_group_name":"${log_group}","log_stream_name":"{instance_id}/boot"},
+    {"file_path":"/var/log/team-system.log","log_group_name":"${log_group}","log_stream_name":"{instance_id}/system"},
+    {"file_path":"/var/log/team-auth.log","log_group_name":"${log_group}","log_stream_name":"{instance_id}/auth"},
+    {"file_path":"/var/log/audit/audit.log","log_group_name":"${log_group}","log_stream_name":"{instance_id}/audit"},
+    {"file_path":"/var/log/team-storage.log","log_group_name":"${log_group}","log_stream_name":"{instance_id}/storage"},
+    {"file_path":"/var/log/team-app/application.log","log_group_name":"${log_group}","log_stream_name":"{instance_id}/applications"}
+  ]}}}
+}
+JSON
+/opt/aws/amazon-cloudwatch-agent/bin/amazon-cloudwatch-agent-ctl -a fetch-config -m ec2 -c file:/opt/team-cloudwatch.json -s
+trap 'printf "%s storage_setup_failed\n" "$(date -u +%FT%TZ)" >> /var/log/team-storage.log' ERR
+# Nitro exposes EBS as NVMe. Match the requested attachment, never the root disk.
+disk=""
+for attempt in $(seq 1 60); do
+  for candidate in /dev/nvme*n1; do
+    [ -b "$candidate" ] || continue
+    if /sbin/ebsnvme-id "$candidate" -b 2>/dev/null | grep -Eq '(^|/)(sdf|xvdf)$'; then
+      disk="$candidate"
+      break 2
+    fi
+  done
+  sleep 2
+done
+test -n "$disk"
+if ! blkid -s TYPE -o value "$disk" >/dev/null; then mkfs.ext4 "$disk"; fi
+uuid=$(blkid -s UUID -o value "$disk")
+grep -q '/mnt/team-ebs ' /etc/fstab || printf 'UUID=%s /mnt/team-ebs ext4 defaults,nofail 0 2\n' "$uuid" >> /etc/fstab
+grep -q '/mnt/team-efs ' /etc/fstab || printf '%s:/ /mnt/team-efs efs _netdev,tls,nofail 0 0\n' '${efs_id}' >> /etc/fstab
+mount /mnt/team-ebs
+for attempt in $(seq 1 30); do
+  mount /mnt/team-efs && break
+  sleep 10
+done
+mountpoint -q /mnt/team-efs
+printf '%s storage_ready ebs=mounted efs=mounted\n' "$(date -u +%FT%TZ)" >>/var/log/team-storage.log

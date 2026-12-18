@@ -1,0 +1,6 @@
+target_account_id = "123456789012" # replace this with the intended AWS account
+project = "moto-data"             # choose a new prefix if that name already exists
+region = "us-east-1"
+data_region = "us-west-2"
+enable_account_trail = true
+allow_demo_data_deletion = true   # demo only; destroy deletes test data and archives

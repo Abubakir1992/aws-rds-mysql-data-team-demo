@@ -1,0 +1,7 @@
+:root { font: 16px system-ui, sans-serif; color: #12242b; background: #eef4f3; }
+main { max-width: 46rem; margin: 2rem auto; padding: 2rem; background: white; border-radius: 1rem; }
+label, input { display: block; } input { width: min(95%, 28rem); padding: .7rem; margin: .35rem 0 1rem; }
+button { background: #065d62; color: white; border: 0; padding: .65rem 1rem; border-radius: .35rem; cursor: pointer; }
+table { border-collapse: collapse; width: 100%; margin-bottom: 1rem; } caption { text-align: left; font-weight: bold; }
+td, th { padding: .5rem; text-align: left; border-bottom: 1px solid #d5e1df; overflow-wrap: anywhere; }
+[hidden] { display: none !important; }
