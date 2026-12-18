@@ -37,8 +37,8 @@ resource "aws_cognito_user_pool_client" "web" {
   allowed_oauth_flows                  = ["code"]
   allowed_oauth_scopes                 = ["openid"]
   supported_identity_providers         = ["COGNITO"]
-  callback_urls                        = ["${aws_apigatewayv2_api.web.api_endpoint}/data"]
-  logout_urls                          = ["${aws_apigatewayv2_api.web.api_endpoint}/data"]
+  callback_urls                        = local.browser_callback_urls
+  logout_urls                          = local.browser_callback_urls
   access_token_validity                = 30
   id_token_validity                    = 30
   refresh_token_validity               = 1
@@ -179,8 +179,8 @@ resource "aws_apigatewayv2_stage" "default" {
     format          = jsonencode({ requestId = "$context.requestId", at = "$context.requestTimeEpoch", route = "$context.routeKey", status = "$context.status", durationMs = "$context.responseLatency" })
   }
 }
-output "public_form" { value = aws_apigatewayv2_api.web.api_endpoint }
-output "private_viewer" { value = "${aws_apigatewayv2_api.web.api_endpoint}/data" }
+output "public_form" { value = local.browser_base_url }
+output "private_viewer" { value = "${local.browser_base_url}/data" }
 output "cognito_pool_id" { value = aws_cognito_user_pool.staff.id }
 output "host_ids" { value = { for k, v in aws_instance.team : k => v.id } }
 output "efs_ids" { value = { for k, v in aws_efs_file_system.team : k => v.id } }

@@ -49,6 +49,28 @@ terraform apply apply.tfplan
 
 Enter the verified account ID and a new project prefix in `terraform.tfvars` **before** proceeding past Notepad. Review the saved plan before applying. Destroy only from the same folder and state, after verifying the destroy plan below.
 
+### Optional: use `abubakir-data.com` for this demo only
+
+The default AWS URL works without any DNS setup. A custom domain is disabled until you explicitly set `custom_domain` in your **local** sandbox variables. To use the apex, confirm you own the domain and select its existing **public** Route 53 hosted zone in this same AWS account. Check that the zone's four nameservers match the current delegation and that the apex A record and ACM validation CNAME are not managed by another project. Don't create a second hosted zone. For a missing or mismatched zone, stop before applying.
+
+```powershell
+aws route53 get-hosted-zone --id YOUR_PUBLIC_ZONE_ID --query "{Name:HostedZone.Name,Private:HostedZone.Config.PrivateZone,Nameservers:DelegationSet.NameServers}"
+Resolve-DnsName -Name abubakir-data.com -Type NS
+```
+
+In the same sandbox's `terraform.tfvars`:
+
+```hcl
+custom_domain = {
+  hostname = "abubakir-data.com"
+  zone_id  = "ZREPLACEWITHYOURPUBLICZONEID"
+}
+```
+
+Review the complete Terraform plan before applying. It requests a DNS-validated public ACM certificate in the demo API's region, creates its validation CNAME, maps the HTTPS hostname to the existing HTTP API stage, then creates a Route 53 alias A record. It will not overwrite an existing unmanaged alias or validation record. If a record already exists, inspect its ownership instead of changing `allow_overwrite`. Browser login and logout work on both the custom and default API hosts; both use the same Cognito authorization rules. Verify front page HTTP 200, protected API HTTP 401 without a token, a fictional submission, and a controlled staff sign-in. Removing the option in the same state removes only demo-owned DNS/mapping/certificate resources, not domain registration or the public hosted zone. The GitHub sandbox workflow leaves this option off.
+
+[Regional API Gateway custom domains and DNS instructions](https://docs.aws.amazon.com/apigateway/latest/developerguide/apigateway-regional-api-custom-domain-create.html).
+
 ### See demo spending without email
 
 Optional: set `enable_demo_budget = true` and choose `demo_budget_usd` after you have activated the `Project` **cost allocation** tag in AWS Billing. This project does not activate account-level tags or change payment settings. The budget has no subscribers or actions, and tag/billing data can lag. It is a dashboard threshold, not a hard cap or a real-time stop. Check AWS Billing → Budgets instead of expecting email.

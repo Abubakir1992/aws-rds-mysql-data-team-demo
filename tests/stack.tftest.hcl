@@ -1,4 +1,29 @@
 mock_provider "aws" {
+  mock_data "aws_route53_zone" {
+    defaults = { name = "abubakir-data.com" }
+  }
+  mock_resource "aws_acm_certificate" {
+    defaults = {
+      arn = "arn:aws:acm:us-east-1:123456789012:certificate/12345678-1234-1234-1234-123456789012"
+      domain_validation_options = [{
+        domain_name           = "abubakir-data.com"
+        resource_record_name  = "_mock.abubakir-data.com"
+        resource_record_type  = "CNAME"
+        resource_record_value = "_mock.acm-validations.aws"
+      }]
+    }
+  }
+  mock_resource "aws_route53_record" {
+    defaults = { fqdn = "_mock.abubakir-data.com" }
+  }
+  mock_resource "aws_apigatewayv2_domain_name" {
+    defaults = {
+      domain_name_configuration = {
+        target_domain_name = "d-mock.execute-api.us-east-1.amazonaws.com"
+        hosted_zone_id     = "ZMOCKGATEWAY"
+      }
+    }
+  }
   mock_data "aws_availability_zones" {
     defaults = { names = ["us-east-1a", "us-east-1b"] }
   }
@@ -51,6 +76,10 @@ variables {
 run "default_apply_mock" {
   command = apply
   assert {
+    condition     = length(data.aws_route53_zone.app) == 0 && length(aws_acm_certificate.app) == 0 && length(aws_route53_record.app) == 0
+    error_message = "The default demo must not look up DNS or create any DNS or certificate resources."
+  }
+  assert {
     condition     = aws_instance.team["platform"].region == "us-east-1" && aws_instance.team["data"].region == "us-west-2"
     error_message = "The team EC2 hosts must be in distinct regions."
   }
@@ -101,4 +130,41 @@ run "same_region_rejected" {
     data_region = "us-east-1"
   }
   expect_failures = [var.data_region]
+}
+
+run "custom_domain_enabled_mock" {
+  command = apply
+  variables {
+    custom_domain = {
+      hostname = "abubakir-data.com"
+      zone_id  = "ZMOCKPUBLIC"
+    }
+  }
+  assert {
+    condition     = output.public_form == "https://abubakir-data.com" && output.private_viewer == "https://abubakir-data.com/data"
+    error_message = "Both public outputs must use the configured custom HTTPS origin."
+  }
+  assert {
+    condition     = contains(aws_cognito_user_pool_client.web.callback_urls, "https://abubakir-data.com/data") && contains(aws_cognito_user_pool_client.web.logout_urls, "https://abubakir-data.com/data") && length(aws_cognito_user_pool_client.web.callback_urls) == 2
+    error_message = "Cognito must allow the custom callback and logout URLs and retain the default API hostname."
+  }
+  assert {
+    condition     = aws_route53_record.app[0].type == "A" && !aws_route53_record.app[0].allow_overwrite && !aws_route53_record.certificate[0].allow_overwrite
+    error_message = "Apex DNS must use an alias A record without overwriting existing records."
+  }
+  assert {
+    condition     = aws_apigatewayv2_api_mapping.app[0].api_id == aws_apigatewayv2_api.web.id && aws_apigatewayv2_route.app["GET /api/leads"].authorization_type == "JWT"
+    error_message = "The custom host must reach the same API without opening the protected data endpoint."
+  }
+}
+
+run "custom_domain_invalid_hostname" {
+  command = plan
+  variables {
+    custom_domain = {
+      hostname = "https://abubakir-data.com"
+      zone_id  = "ZMOCKPUBLIC"
+    }
+  }
+  expect_failures = [var.custom_domain]
 }
