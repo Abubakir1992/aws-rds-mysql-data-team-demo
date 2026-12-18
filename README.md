@@ -80,6 +80,10 @@ terraform apply destroy.tfplan
 
 You may use `terraform destroy` after reviewing its prompt. Look for Lambda VPC ENI cleanup on destroy; AWS may take several minutes. If interrupted, use the **same state**, run another destroy plan, and retry once AWS attachments are released. Do not delete state to hide residual resources. A retention-protected run intentionally will not destroy while its DB is protected; remove protection only as a deliberate, separate change after backups. If you attached the generated IAM policies to existing roles, detach them before destroying. In a production account manage compliance/audit retention independently of app destroy.
 
+## GitHub Actions delivery
+
+[Run the sandbox workflow](docs/github-sandbox-delivery.md) to check, plan, deploy or destroy an isolated personal demo with GitHub OIDC. A merge runs checks only. Live jobs require manual dispatch, private remote state, and a separately configured sandbox environment and AWS role.
+
 ## Tests
 
 ```sh
