@@ -1,0 +1,153 @@
+name: Data demo sandbox delivery
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/sandbox-delivery.yml'
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: "Check only, plan, deploy a new sandbox, or destroy that sandbox"
+        type: choice
+        options: [check, plan, deploy, destroy]
+        default: check
+        required: true
+      confirmation:
+        description: "For deploy/destroy only: enter DEPLOY gha-data-demo or DESTROY gha-data-demo"
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd
+        with:
+          terraform_version: '1.12.2'
+          terraform_wrapper: false
+      - run: bash scripts/check.sh
+
+  sandbox:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.repository == 'Abubakir1992/aws-rds-mysql-data-team-demo' && inputs.operation != 'check'
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 70
+    concurrency:
+      group: gha-data-demo-state
+      cancel-in-progress: false
+    environment: data-demo-sandbox
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      OPERATION: ${{ inputs.operation }}
+      CONFIRMATION: ${{ inputs.confirmation }}
+      AWS_ACCOUNT: ${{ secrets.DEMO_AWS_ACCOUNT_ID }}
+      STATE_BUCKET: ${{ secrets.DEMO_TF_STATE_BUCKET }}
+      ROLE_ARN: ${{ secrets.DEMO_AWS_ROLE_ARN }}
+      TF_IN_AUTOMATION: 'true'
+      TF_INPUT: 'false'
+      TF_VAR_project: gha-data-demo
+      TF_VAR_region: us-east-1
+      TF_VAR_data_region: us-west-2
+      TF_VAR_enable_demo_budget: 'false'
+      TF_VAR_allow_demo_data_deletion: 'true'
+      TF_VAR_target_account_id: ${{ secrets.DEMO_AWS_ACCOUNT_ID }}
+      STATE_KEY: github-sandbox/gha-data-demo/terraform.tfstate
+    steps:
+      - name: Check sandbox configuration and request
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "$OPERATION" in
+            plan) ;;
+            deploy) [[ "$CONFIRMATION" == 'DEPLOY gha-data-demo' ]] ;;
+            destroy) [[ "$CONFIRMATION" == 'DESTROY gha-data-demo' ]] ;;
+            *) exit 1 ;;
+          esac
+          if [[ ! "$AWS_ACCOUNT" =~ ^[0-9]{12}$ ||
+                ! "$STATE_BUCKET" =~ ^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$ ||
+                ! "$ROLE_ARN" =~ ^arn:aws:iam::${AWS_ACCOUNT}:role/.+$ ]]; then
+            echo "::error::Configure the sandbox environment secrets before proceeding."
+            exit 1
+          fi
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd
+        with:
+          terraform_version: '1.12.2'
+          terraform_wrapper: false
+      - name: Authenticate using short-lived AWS credentials
+        uses: aws-actions/configure-aws-credentials@61815dcd50bd041e203e49132bacad1fd04d2708
+        with:
+          role-to-assume: ${{ env.ROLE_ARN }}
+          role-session-name: data-demo-${{ github.run_id }}
+          aws-region: us-east-1
+          allowed-account-ids: ${{ env.AWS_ACCOUNT }}
+          mask-aws-account-id: true
+          role-duration-seconds: 5400
+      - name: Initialize private remote state and make a saved plan
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          [[ "$(aws sts get-caller-identity --query Account --output text)" == "$AWS_ACCOUNT" ]]
+          [[ "$(aws s3api get-bucket-versioning --bucket "$STATE_BUCKET" --expected-bucket-owner "$AWS_ACCOUNT" --query Status --output text)" == Enabled ]]
+          [[ "$(aws s3api get-public-access-block --bucket "$STATE_BUCKET" --expected-bucket-owner "$AWS_ACCOUNT" --output json | jq -r '.PublicAccessBlockConfiguration | to_entries | length == 4 and all(.value == true)')" == true ]]
+          cat > ci_backend_override.tf <<'EOF'
+          terraform {
+            backend "s3" {}
+          }
+          EOF
+          if ! terraform init -input=false \
+              -backend-config="bucket=$STATE_BUCKET" -backend-config="key=$STATE_KEY" \
+              -backend-config=region=us-east-1 -backend-config=use_lockfile=true \
+              -backend-config=encrypt=true >"$RUNNER_TEMP/tf-init.log" 2>&1; then
+            echo "::error::Terraform initialization failed; verify sandbox state settings and role permissions."
+            exit 1
+          fi
+          args=()
+          if [[ "$OPERATION" == destroy ]]; then args+=(-destroy); fi
+          if ! terraform plan "${args[@]}" -lock-timeout=120s -input=false \
+              -out="$RUNNER_TEMP/data-demo.tfplan" >"$RUNNER_TEMP/tf-plan.log" 2>&1; then
+            echo "::error::Terraform planning failed. Verify AWS permissions, quotas, backend settings, and state."
+            exit 1
+          fi
+          terraform show -json "$RUNNER_TEMP/data-demo.tfplan" | jq -e --arg operation "$OPERATION" '
+            [.resource_changes[]? | select(.mode == "managed") | .change.actions] as $actions |
+            if $operation == "deploy" and any($actions[]; . != ["no-op"] and . != ["create"])
+            then error("Deploy is create-only: the plan includes an update or deletion")
+            elif $operation == "destroy" and any($actions[]; . != ["no-op"] and . != ["delete"])
+            then error("Destroy plan includes actions other than deletion")
+            else {create: ([$actions[] | select(index("create"))] | length),
+                  update: ([$actions[] | select(index("update"))] | length),
+                  delete: ([$actions[] | select(index("delete"))] | length)}
+            end' | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Apply only the checked plan
+        if: inputs.operation == 'deploy' || inputs.operation == 'destroy'
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! terraform apply -lock-timeout=120s -input=false "$RUNNER_TEMP/data-demo.tfplan" >"$RUNNER_TEMP/tf-apply.log" 2>&1; then
+            echo "::error::Terraform apply failed or was incomplete. Retain the private remote state and inspect AWS before retrying."
+            exit 1
+          fi
+          if [[ "$OPERATION" == destroy ]] && [[ -n "$(terraform state list)" ]]; then
+            echo "::error::Destroy returned successfully but remote state still has addresses."
+            exit 1
+          fi
+          echo "Sandbox $OPERATION completed successfully." >> "$GITHUB_STEP_SUMMARY"
+      - name: Remove private local files
+        if: always()
+        shell: bash
+        run: |
+          rm -f -- ci_backend_override.tf "${RUNNER_TEMP}/data-demo.tfplan" \
+            "${RUNNER_TEMP}/tf-init.log" "${RUNNER_TEMP}/tf-plan.log" "${RUNNER_TEMP}/tf-apply.log"
