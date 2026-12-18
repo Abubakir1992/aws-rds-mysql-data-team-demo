@@ -31,6 +31,28 @@ Requires Terraform 1.11+, AWS CLI v2, egress to the provider registry and AWS AP
 4. Run `terraform init`, `terraform fmt -check -recursive`, `terraform validate`, and `terraform test`. Then run `terraform plan -out=apply.tfplan`, review the resources and account, and `terraform apply apply.tfplan`. Use a new state separate from Motohaus; an existing remote backend can be added with its own key, never the original project's key. Do not commit state, plans, credentials or `terraform.tfvars`.
 5. Open `terraform output -raw public_form` and submit a made-up name and a reserved test number such as `+1 202 555 0100`. Use `terraform output -raw private_viewer` for staff. The login page is visible; the data and analytics endpoints reject requests without a valid access token and data-team group membership.
 
+### Run from Windows PowerShell
+
+Use a new directory and your personal sandbox AWS CLI profile. A sign-in to the AWS web console does not authenticate the CLI. If you use IAM Identity Center, sign in to your configured profile with `aws sso login --profile YOUR_SANDBOX_PROFILE`, then set `$env:AWS_PROFILE` to that profile in this PowerShell session. Do not paste access keys into chat or save them in this repository.
+
+```powershell
+git clone https://github.com/Abubakir1992/aws-rds-mysql-data-team-demo.git
+Set-Location aws-rds-mysql-data-team-demo
+aws sts get-caller-identity --query Account --output text
+Copy-Item terraform.tfvars.example terraform.tfvars
+notepad terraform.tfvars
+terraform init
+terraform validate
+terraform plan -out=apply.tfplan
+terraform apply apply.tfplan
+```
+
+Enter the verified account ID and a new project prefix in `terraform.tfvars` **before** proceeding past Notepad. Review the saved plan before applying. Destroy only from the same folder and state, after verifying the destroy plan below.
+
+### See demo spending without email
+
+Optional: set `enable_demo_budget = true` and choose `demo_budget_usd` after you have activated the `Project` **cost allocation** tag in AWS Billing. This project does not activate account-level tags or change payment settings. The budget has no subscribers or actions, and tag/billing data can lag. It is a dashboard threshold, not a hard cap or a real-time stop. Check AWS Billing → Budgets instead of expecting email.
+
 ### Add one demo staff login without sending email
 
 In the same account and primary region, use Linux, macOS, or WSL to set up a Cognito user with a password chosen privately. The helper uses `AdminCreateUser` with message delivery suppressed, `AdminSetUserPassword` with a permanent password, and adds the user to the `data-team` group. It requires Python 3 and the AWS CLI. It checks the account before making changes; it doesn't store or echo the password. A TOTP factor can be configured through Cognito if desired. No staff user or password is managed in Terraform.
