@@ -1,5 +1,5 @@
 # Data Team images
-The database and column chart SVGs come from [Lucide 0.468.0](https://github.com/lucide-icons/lucide/tree/0.468.0/icons). See the exact upstream license in [assets](../assets/LUCIDE-LICENSE.txt). There are no external browser dependencies or stock photos.
+The database and column chart SVGs come from [Lucide 0.468.0](https://github.com/lucide-icons/lucide/tree/0.468.0/icons). See the exact upstream license in [assets](../assets/LUCIDE-LICENSE.txt). Lucide incorporates some Feather geometry; the [upstream MIT notice](../assets/FEATHER-LICENSE.txt) is included for those portions. There are no external browser dependencies or stock photos.
 
 GitHub Actions validates the same Terraform and app used by the local build. When an authorized operator runs the guarded GitHub Actions sandbox deployment or applies locally, Terraform uploads the checked-in, allowlisted SVGs to an encrypted, private S3 bucket in the Data Team EC2 region. A normal build/check does not need AWS credentials or mutate AWS. There is no live CI deployment.
 
