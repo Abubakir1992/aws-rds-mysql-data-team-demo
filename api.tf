@@ -93,9 +93,7 @@ resource "aws_iam_role_policy" "function" {
     Version = "2012-10-17"
     Statement = concat(
       [{ Effect = "Allow", Action = ["logs:CreateLogStream", "logs:PutLogEvents"], Resource = "${aws_cloudwatch_log_group.function[each.key].arn}:*" }],
-      each.key == "web" ? [
-        { Effect = "Allow", Action = "s3:GetObject", Resource = [for name in local.ui_images : "${aws_s3_bucket.images.arn}/ui/${name}"] }
-        ] : [
+      each.key == "web" ? [] : [
         { Effect = "Allow", Action = "secretsmanager:GetSecretValue", Resource = aws_db_instance.leads.master_user_secret[0].secret_arn }
       ]
     )
@@ -138,7 +136,7 @@ resource "aws_lambda_function" "app" {
       security_group_ids = [aws_security_group.lambda.id]
     }
   }
-  depends_on = [aws_s3_object.images, aws_iam_role_policy.function, aws_iam_role_policy.function_vpc, aws_vpc_endpoint.secrets, aws_vpc_security_group_ingress_rule.mysql, aws_vpc_security_group_egress_rule.mysql, aws_vpc_security_group_ingress_rule.secrets, aws_vpc_security_group_egress_rule.secrets]
+  depends_on = [aws_s3_object.images, aws_iam_role_policy.web_images, aws_iam_role_policy.function, aws_iam_role_policy.function_vpc, aws_vpc_endpoint.secrets, aws_vpc_security_group_ingress_rule.mysql, aws_vpc_security_group_egress_rule.mysql, aws_vpc_security_group_ingress_rule.secrets, aws_vpc_security_group_egress_rule.secrets]
 }
 resource "aws_apigatewayv2_integration" "app" {
   for_each               = local.functions

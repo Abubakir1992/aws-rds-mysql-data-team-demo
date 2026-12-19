@@ -85,3 +85,15 @@ resource "aws_s3_object" "images" {
 output "ui_image_bucket" {
   value = aws_s3_bucket.images.id
 }
+resource "aws_iam_role_policy" "web_images" {
+  name = "read-ui-images"
+  role = aws_iam_role.function["web"].name
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect   = "Allow"
+      Action   = ["s3:GetObject"]
+      Resource = [for name in local.ui_images : "${aws_s3_bucket.images.arn}/ui/${name}"]
+    }]
+  })
+}
