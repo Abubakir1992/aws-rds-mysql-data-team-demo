@@ -31,7 +31,7 @@ def send(code, value, mime="application/json"):
             "Cache-Control": "no-store",
             "X-Content-Type-Options": "nosniff",
             "Referrer-Policy": "no-referrer",
-            "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' *.amazoncognito.com; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
+            "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self' *.amazoncognito.com; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
         },
         "body": json.dumps(value) if mime == "application/json" else value,
     }
@@ -165,10 +165,35 @@ def viewer(event, _):
         metric("data_access", "database_unavailable")
         return send(503, {"error": "Storage temporarily unavailable."})
 
+def image_response(key):
+    import boto3
+    from botocore.config import Config
+
+    try:
+        s3 = boto3.client("s3", region_name=os.environ["IMAGE_REGION"],
+                          config=Config(connect_timeout=2, read_timeout=3,
+                                        retries={"total_max_attempts": 2}),
+                          use_ssl=True)
+        response = s3.get_object(Bucket=os.environ["IMAGE_BUCKET"], Key=f"ui/{key}")
+        with response["Body"] as body:
+            content = body.read(16385)
+        if len(content) > 16384:
+            raise ValueError("SVG exceeds the size limit")
+        result = send(200, content.decode("utf-8"), "image/svg+xml")
+        result["headers"]["Cache-Control"] = "public, max-age=300"
+        result["headers"]["Content-Security-Policy"] = "default-src 'none'; sandbox"
+        return result
+    except Exception:
+        metric("image", "failed")
+        return send(502, {"error": "Image unavailable"})
+
+
 def web(event, _):
     route = event.get("rawPath")
     if route == "/config":
         return send(200, {"login": os.environ["LOGIN_URL"], "clientId": os.environ["CLIENT_ID"]})
+    if route in ("/images/database.svg", "/images/chart-column.svg"):
+        return image_response(route.rsplit("/", 1)[1])
     paths = {
         "/": ("index.html", "text/html; charset=utf-8"),
         "/data": ("data.html", "text/html; charset=utf-8"),

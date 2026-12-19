@@ -76,6 +76,17 @@ variables {
 run "default_apply_mock" {
   command = apply
   assert {
+    condition = (
+      length(aws_s3_object.images) == 2 &&
+      aws_s3_bucket.images.region == aws_instance.team["data"].region &&
+      aws_s3_bucket_public_access_block.images.block_public_policy &&
+      aws_vpc_endpoint.images.vpc_endpoint_type == "Gateway" &&
+      aws_vpc_endpoint.images.region == aws_instance.team["data"].region &&
+      contains(aws_vpc_endpoint.images.route_table_ids, aws_route_table.outbound["data"].id)
+    )
+    error_message = "Images must use a private bucket with a same-region gateway endpoint on the data route table."
+  }
+  assert {
     condition     = length(data.aws_route53_zone.app) == 0 && length(aws_acm_certificate.app) == 0 && length(aws_route53_record.app) == 0
     error_message = "The default demo must not look up DNS or create any DNS or certificate resources."
   }

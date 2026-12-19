@@ -63,14 +63,16 @@ resource "aws_apigatewayv2_authorizer" "staff" {
 locals {
   functions = { web = "platform", intake = "platform", viewer = "data" }
   routes = {
-    "GET /"              = "web"
-    "GET /data"          = "web"
-    "GET /app.js"        = "web"
-    "GET /style.css"     = "web"
-    "GET /config"        = "web"
-    "POST /api/leads"    = "intake"
-    "GET /api/leads"     = "viewer"
-    "GET /api/analytics" = "viewer"
+    "GET /"                        = "web"
+    "GET /data"                    = "web"
+    "GET /app.js"                  = "web"
+    "GET /style.css"               = "web"
+    "GET /config"                  = "web"
+    "GET /images/database.svg"     = "web"
+    "GET /images/chart-column.svg" = "web"
+    "POST /api/leads"              = "intake"
+    "GET /api/leads"               = "viewer"
+    "GET /api/analytics"           = "viewer"
   }
   login_url = "https://${aws_cognito_user_pool_domain.staff.domain}.auth.${var.region}.amazoncognito.com"
 }
@@ -116,8 +118,10 @@ resource "aws_lambda_function" "app" {
   memory_size      = 256
   environment {
     variables = each.key == "web" ? {
-      LOGIN_URL = local.login_url
-      CLIENT_ID = aws_cognito_user_pool_client.web.id
+      IMAGE_BUCKET = aws_s3_bucket.images.id
+      IMAGE_REGION = var.data_region
+      LOGIN_URL    = local.login_url
+      CLIENT_ID    = aws_cognito_user_pool_client.web.id
       } : {
       DB_HOST    = aws_db_instance.leads.address
       SECRET_ARN = aws_db_instance.leads.master_user_secret[0].secret_arn
@@ -132,7 +136,7 @@ resource "aws_lambda_function" "app" {
       security_group_ids = [aws_security_group.lambda.id]
     }
   }
-  depends_on = [aws_iam_role_policy.function, aws_iam_role_policy.function_vpc, aws_vpc_endpoint.secrets, aws_vpc_security_group_ingress_rule.mysql, aws_vpc_security_group_egress_rule.mysql, aws_vpc_security_group_ingress_rule.secrets, aws_vpc_security_group_egress_rule.secrets]
+  depends_on = [aws_s3_object.images, aws_iam_role_policy.web_images, aws_iam_role_policy.function, aws_iam_role_policy.function_vpc, aws_vpc_endpoint.secrets, aws_vpc_security_group_ingress_rule.mysql, aws_vpc_security_group_egress_rule.mysql, aws_vpc_security_group_ingress_rule.secrets, aws_vpc_security_group_egress_rule.secrets]
 }
 resource "aws_apigatewayv2_integration" "app" {
   for_each               = local.functions
