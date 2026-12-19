@@ -93,6 +93,7 @@ resource "aws_efs_file_system" "team" {
   region         = local.team_regions[each.key]
   for_each       = local.teams
   creation_token = "${var.project}-${each.key}"
+  kms_key_id     = local.kms_keys[each.key]
   encrypted      = true
   tags           = { Name = "${var.project}-${each.key}", Team = each.key }
 }
@@ -166,6 +167,8 @@ resource "aws_db_instance" "leads" {
   db_name                         = "leads"
   username                        = "leadadmin"
   manage_master_user_password     = true
+  kms_key_id                      = local.platform_key
+  master_user_secret_kms_key_id   = local.platform_key
   storage_encrypted               = true
   publicly_accessible             = false
   db_subnet_group_name            = aws_db_subnet_group.db.name
@@ -213,6 +216,7 @@ resource "aws_instance" "team" {
     http_tokens   = "required"
   }
   root_block_device {
+    kms_key_id            = local.kms_keys[each.key]
     encrypted             = true
     volume_type           = "gp3"
     volume_size           = 10
@@ -220,6 +224,7 @@ resource "aws_instance" "team" {
   }
   ebs_block_device {
     device_name           = "/dev/sdf"
+    kms_key_id            = local.kms_keys[each.key]
     encrypted             = true
     volume_type           = "gp3"
     volume_size           = 8

@@ -25,7 +25,8 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "logs" {
   bucket   = aws_s3_bucket.logs[each.key].id
   rule {
     apply_server_side_encryption_by_default {
-      sse_algorithm = "AES256"
+      sse_algorithm     = local.use_cmk ? "aws:kms" : "AES256"
+      kms_master_key_id = local.platform_key
     }
   }
 }
@@ -62,6 +63,7 @@ resource "aws_cloudtrail" "account" {
   include_global_service_events = true
   enable_logging                = true
   enable_log_file_validation    = true
+  kms_key_id                    = local.platform_key
   event_selector {
     include_management_events = true
     read_write_type           = "All"
@@ -71,22 +73,26 @@ resource "aws_cloudtrail" "account" {
 resource "aws_cloudwatch_log_group" "function" {
   for_each          = local.functions
   name              = "/aws/lambda/${var.project}-${each.key}"
+  kms_key_id        = local.platform_key
   retention_in_days = var.log_retention_days
   tags              = { Team = each.value }
 }
 resource "aws_cloudwatch_log_group" "host" {
   for_each          = local.teams
   name              = "/${var.project}/ec2/${each.key}"
+  kms_key_id        = local.platform_key
   retention_in_days = var.log_retention_days
   tags              = { Team = each.key }
 }
 resource "aws_cloudwatch_log_group" "mysql" {
   name              = "/aws/rds/instance/${var.project}-db/error"
+  kms_key_id        = local.platform_key
   retention_in_days = var.log_retention_days
   tags              = { Team = "data" }
 }
 resource "aws_cloudwatch_log_group" "api" {
   name              = "/${var.project}/api"
+  kms_key_id        = local.platform_key
   retention_in_days = var.log_retention_days
   tags              = { Team = "platform" }
 }
@@ -107,10 +113,15 @@ resource "aws_kinesis_firehose_delivery_stream" "team" {
   for_each    = local.teams
   name        = "${var.project}-${each.key}-logs"
   destination = "extended_s3"
-  server_side_encryption { enabled = true }
+  server_side_encryption {
+    enabled  = true
+    key_type = local.use_cmk ? "CUSTOMER_MANAGED_CMK" : "AWS_OWNED_CMK"
+    key_arn  = local.platform_key
+  }
   extended_s3_configuration {
     role_arn            = aws_iam_role.firehose[each.key].arn
     bucket_arn          = aws_s3_bucket.logs[each.key].arn
+    kms_key_arn         = local.platform_key
     buffering_interval  = 60
     buffering_size      = 1
     prefix              = "cloudwatch/!{timestamp:yyyy/MM/dd/HH}/"
@@ -118,7 +129,7 @@ resource "aws_kinesis_firehose_delivery_stream" "team" {
     # CloudWatch already sends gzip; a second compression layer is unnecessary.
     compression_format = "UNCOMPRESSED"
   }
-  depends_on = [aws_iam_role_policy.firehose, aws_s3_bucket_server_side_encryption_configuration.logs]
+  depends_on = [aws_iam_role_policy.firehose_archive_key, aws_iam_role_policy.firehose, aws_s3_bucket_server_side_encryption_configuration.logs]
 }
 resource "aws_iam_role" "subscription" {
   for_each           = local.teams
@@ -188,7 +199,7 @@ resource "aws_cloudwatch_dashboard" "project" {
 resource "aws_iam_policy" "team_log_reader" {
   for_each = local.teams
   name     = "${var.project}-${each.key}-log-reader"
-  policy = jsonencode({ Version = "2012-10-17", Statement = [
+  policy = jsonencode({ Version = "2012-10-17", Statement = concat([
     { Effect = "Allow", Action = ["s3:ListBucket", "s3:GetBucketLocation"], Resource = aws_s3_bucket.logs[each.key].arn },
     { Effect = "Allow", Action = "s3:GetObject", Resource = "${aws_s3_bucket.logs[each.key].arn}/*" },
     { Effect = "Allow", Action = ["logs:DescribeLogGroups", "logs:DescribeQueries", "logs:GetQueryResults", "logs:StopQuery"], Resource = "*" },
@@ -197,15 +208,27 @@ resource "aws_iam_policy" "team_log_reader" {
       [aws_cloudwatch_log_group.host[each.key].arn, "${aws_cloudwatch_log_group.host[each.key].arn}:*"],
       each.key == "platform" ? [aws_cloudwatch_log_group.api.arn, "${aws_cloudwatch_log_group.api.arn}:*"] : [aws_cloudwatch_log_group.mysql.arn, "${aws_cloudwatch_log_group.mysql.arn}:*"]
     ) }
-  ] })
+    ], local.use_cmk ? [{
+      Effect = "Allow", Action = ["kms:Decrypt"], Resource = local.platform_key
+      Condition = {
+        StringEquals = { "kms:ViaService" = local.platform_s3 }
+        StringLike   = { "kms:EncryptionContext:aws:s3:arn" = "${aws_s3_bucket.logs[each.key].arn}/*" }
+      }
+  }] : []) })
 }
 resource "aws_iam_policy" "audit_reader" {
   count = var.enable_account_trail ? 1 : 0
   name  = "${var.project}-account-log-reader"
-  policy = jsonencode({ Version = "2012-10-17", Statement = [
+  policy = jsonencode({ Version = "2012-10-17", Statement = concat([
     { Effect = "Allow", Action = ["s3:ListBucket", "s3:GetBucketLocation"], Resource = aws_s3_bucket.logs["account"].arn },
     { Effect = "Allow", Action = "s3:GetObject", Resource = "${aws_s3_bucket.logs["account"].arn}/*" }
-  ] })
+    ], local.use_cmk ? [{
+      Effect = "Allow", Action = ["kms:Decrypt"], Resource = local.platform_key
+      Condition = {
+        StringEquals = { "kms:ViaService" = local.platform_s3 }
+        StringLike   = { "kms:EncryptionContext:aws:cloudtrail:arn" = "arn:${local.partition}:cloudtrail:*:${var.target_account_id}:trail/${local.trail_name}" }
+      }
+  }] : []) })
 }
 output "archive_reader_policy_arns" {
   value = merge({ for k, v in aws_iam_policy.team_log_reader : k => v.arn }, var.enable_account_trail ? { account = aws_iam_policy.audit_reader[0].arn } : {})
