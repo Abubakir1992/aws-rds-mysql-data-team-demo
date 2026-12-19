@@ -18,7 +18,8 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "images" {
   bucket = aws_s3_bucket.images.id
   rule {
     apply_server_side_encryption_by_default {
-      sse_algorithm = "AES256"
+      sse_algorithm     = local.use_cmk ? "aws:kms" : "AES256"
+      kms_master_key_id = local.data_key
     }
   }
 }
@@ -79,7 +80,8 @@ resource "aws_s3_object" "images" {
   source                 = "${path.module}/assets/${each.key}"
   source_hash            = filemd5("${path.module}/assets/${each.key}")
   content_type           = "image/svg+xml"
-  server_side_encryption = "AES256"
+  server_side_encryption = local.use_cmk ? "aws:kms" : "AES256"
+  kms_key_id             = local.data_key
   depends_on             = [aws_s3_bucket_policy.images, aws_s3_bucket_server_side_encryption_configuration.images]
 }
 output "ui_image_bucket" {

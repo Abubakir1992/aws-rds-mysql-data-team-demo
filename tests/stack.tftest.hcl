@@ -77,6 +77,13 @@ run "default_apply_mock" {
   command = apply
   assert {
     condition = (
+      length(aws_iam_role_policy.web_image_decrypt) == 0 &&
+      alltrue([for asset in aws_s3_object.images : asset.server_side_encryption == "AES256"])
+    )
+    error_message = "Default state keeps the previous non-CMK settings and adds no KMS role policy."
+  }
+  assert {
+    condition = (
       length(aws_s3_object.images) == 2 &&
       aws_s3_bucket.images.region == aws_instance.team["data"].region &&
       aws_s3_bucket_public_access_block.images.block_public_policy &&
@@ -178,4 +185,62 @@ run "custom_domain_invalid_hostname" {
     }
   }
   expect_failures = [var.custom_domain]
+}
+
+run "fresh_stack_customer_kms" {
+  command = apply
+  variables {
+    customer_kms_keys = {
+      platform = "arn:aws:kms:us-east-1:123456789012:key/mrk-00000000000000000000000000000001"
+      data     = "arn:aws:kms:us-west-2:123456789012:key/mrk-00000000000000000000000000000001"
+    }
+    accept_fresh_or_reviewed_kms_migration = true
+  }
+  assert {
+    condition = (
+      alltrue([for asset in aws_s3_object.images : asset.server_side_encryption == "aws:kms" && asset.kms_key_id == var.customer_kms_keys.data]) &&
+      one(one(aws_s3_bucket_server_side_encryption_configuration.images.rule).apply_server_side_encryption_by_default).kms_master_key_id == var.customer_kms_keys.data &&
+      alltrue([for group in aws_cloudwatch_log_group.host : group.kms_key_id == var.customer_kms_keys.platform]) &&
+      aws_cloudtrail.account[0].kms_key_id == var.customer_kms_keys.platform
+    )
+    error_message = "S3 objects and bucket, CloudWatch Logs, and the CloudTrail trail must use their regional key."
+  }
+  assert {
+    condition = (
+      aws_db_instance.leads.kms_key_id == var.customer_kms_keys.platform &&
+      aws_db_instance.leads.master_user_secret_kms_key_id == var.customer_kms_keys.platform &&
+      aws_efs_file_system.team["data"].kms_key_id == var.customer_kms_keys.data &&
+      alltrue([for fn in aws_lambda_function.app : fn.kms_key_arn == var.customer_kms_keys.platform && fn.source_kms_key_arn == var.customer_kms_keys.platform]) &&
+      alltrue([for stream in aws_kinesis_firehose_delivery_stream.team : stream.server_side_encryption[0].key_type == "CUSTOMER_MANAGED_CMK" && stream.server_side_encryption[0].key_arn == var.customer_kms_keys.platform])
+    )
+    error_message = "New data stores, credentials, functions, and Firehose buffers must use the configured customer key."
+  }
+  assert {
+    condition = (
+      jsondecode(aws_iam_role_policy.host_image_decrypt[0].policy).Statement[0].Condition.StringEquals["kms:ViaService"] == "s3.us-west-2.amazonaws.com" &&
+      jsondecode(aws_iam_role_policy.host_images.policy).Statement[0].Condition.StringEquals["aws:SourceVpce"] == aws_vpc_endpoint.images.id
+    )
+    error_message = "KMS should be scoped to regional S3 while the S3 read itself still requires the gateway endpoint."
+  }
+}
+run "customer_kms_requires_explicit_ack" {
+  command = plan
+  variables {
+    customer_kms_keys = {
+      platform = "arn:aws:kms:us-east-1:123456789012:key/mrk-00000000000000000000000000000001"
+      data     = "arn:aws:kms:us-west-2:123456789012:key/mrk-00000000000000000000000000000001"
+    }
+  }
+  expect_failures = [var.accept_fresh_or_reviewed_kms_migration]
+}
+run "customer_kms_rejects_mismatched_replica" {
+  command = plan
+  variables {
+    customer_kms_keys = {
+      platform = "arn:aws:kms:us-east-1:123456789012:key/mrk-00000000000000000000000000000001"
+      data     = "arn:aws:kms:us-west-2:123456789012:key/mrk-00000000000000000000000000000002"
+    }
+    accept_fresh_or_reviewed_kms_migration = true
+  }
+  expect_failures = [var.customer_kms_keys]
 }

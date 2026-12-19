@@ -107,15 +107,17 @@ resource "aws_iam_role_policy" "function_vpc" {
   ] })
 }
 resource "aws_lambda_function" "app" {
-  for_each         = local.functions
-  function_name    = "${var.project}-${each.key}"
-  runtime          = "python3.12"
-  handler          = "main.${each.key}"
-  filename         = data.archive_file.app.output_path
-  source_code_hash = data.archive_file.app.output_base64sha256
-  role             = aws_iam_role.function[each.key].arn
-  timeout          = 15
-  memory_size      = 256
+  for_each           = local.functions
+  function_name      = "${var.project}-${each.key}"
+  runtime            = "python3.12"
+  handler            = "main.${each.key}"
+  filename           = data.archive_file.app.output_path
+  source_code_hash   = data.archive_file.app.output_base64sha256
+  kms_key_arn        = local.platform_key
+  source_kms_key_arn = local.platform_key
+  role               = aws_iam_role.function[each.key].arn
+  timeout            = 15
+  memory_size        = 256
   environment {
     variables = each.key == "web" ? {
       IMAGE_BUCKET = aws_s3_bucket.images.id
@@ -136,7 +138,7 @@ resource "aws_lambda_function" "app" {
       security_group_ids = [aws_security_group.lambda.id]
     }
   }
-  depends_on = [aws_s3_object.images, aws_iam_role_policy.web_images, aws_iam_role_policy.function, aws_iam_role_policy.function_vpc, aws_vpc_endpoint.secrets, aws_vpc_security_group_ingress_rule.mysql, aws_vpc_security_group_egress_rule.mysql, aws_vpc_security_group_ingress_rule.secrets, aws_vpc_security_group_egress_rule.secrets]
+  depends_on = [aws_iam_role_policy.web_image_decrypt, aws_iam_role_policy.secret_decrypt, aws_s3_object.images, aws_iam_role_policy.web_images, aws_iam_role_policy.function, aws_iam_role_policy.function_vpc, aws_vpc_endpoint.secrets, aws_vpc_security_group_ingress_rule.mysql, aws_vpc_security_group_egress_rule.mysql, aws_vpc_security_group_ingress_rule.secrets, aws_vpc_security_group_egress_rule.secrets]
 }
 resource "aws_apigatewayv2_integration" "app" {
   for_each               = local.functions

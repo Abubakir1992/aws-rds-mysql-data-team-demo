@@ -123,3 +123,5 @@ The GitHub workflow runs lint/validation, provider-mocked tests, and app tests w
 - PyMySQL 1.1.2 is included for reproducible Lambda packaging; its license is in `app/pymysql-1.1.2.dist-info`. The public Amazon RDS CA certificate bundle is not a secret.
 
 For S3-hosted UI assets, endpoint verification, and upstream image credits, see [Data Team images](docs/ui-images.md).
+
+Fresh sandboxes can optionally use pre-existing regional KMS copies; see [customer-managed encryption](docs/customer-kms.md). Do not turn it on in the live state as an ordinary update.
