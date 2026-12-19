@@ -1,0 +1,27 @@
+name: Moto test viewer checks (no deployment)
+on:
+  pull_request:
+    paths:
+      - 'moto-test-viewer/**'
+      - '.github/workflows/moto-test-viewer.yml'
+  push:
+    paths:
+      - 'moto-test-viewer/**'
+      - '.github/workflows/moto-test-viewer.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        terraform: ['1.11.4', '1.12.2']
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ matrix.terraform }}
+          terraform_wrapper: false
+      - run: bash moto-test-viewer/check.sh

@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Motohaus | Data Team test viewer</title>
+<link rel="stylesheet" href="/style.css"><script type="module" src="/viewer.mjs"></script></head>
+<body><main><p class="eyebrow">DATA TEAM · READ ONLY</p><h1>Motohaus test contacts</h1>
+<p>Fictional development records only. Never enter real contact information in the test form.</p>
+<div class="actions">
+  <button id="login" hidden>Sign in as test reader</button>
+  <button id="reload" hidden>Refresh contacts</button>
+  <button id="logout" hidden>Sign out</button>
+</div>
+<p id="status" role="status">Signed out. No records loaded.</p>
+<div class="scroll"><table id="table" hidden><caption>Fictional test records</caption>
+<thead><tr><th scope="col">Name</th><th scope="col">Test phone</th><th scope="col">Test email</th><th scope="col">Created</th></tr></thead>
+<tbody id="rows"></tbody></table></div>
+</main></body></html>
