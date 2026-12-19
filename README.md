@@ -121,3 +121,5 @@ The GitHub workflow runs lint/validation, provider-mocked tests, and app tests w
 - [Amazon RDS supported instance classes](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/Concepts.DBInstanceClass.Support.html) and [RDS trust store](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/UsingWithRDS.SSL.html).
 - [CloudTrail S3 bucket policy requirements](https://docs.aws.amazon.com/awscloudtrail/latest/userguide/create-s3-bucket-policy-for-cloudtrail.html).
 - PyMySQL 1.1.2 is included for reproducible Lambda packaging; its license is in `app/pymysql-1.1.2.dist-info`. The public Amazon RDS CA certificate bundle is not a secret.
+
+For S3-hosted UI assets, endpoint verification, and upstream image credits, see [Data Team images](docs/ui-images.md).

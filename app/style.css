@@ -5,3 +5,5 @@ button { background: #065d62; color: white; border: 0; padding: .65rem 1rem; bor
 table { border-collapse: collapse; width: 100%; margin-bottom: 1rem; } caption { text-align: left; font-weight: bold; }
 td, th { padding: .5rem; text-align: left; border-bottom: 1px solid #d5e1df; overflow-wrap: anywhere; }
 [hidden] { display: none !important; }
+
+.section-mark{display:block;width:64px;height:64px;padding:12px;border-radius:14px;background:#dbeafe;color:#172554;box-sizing:border-box;margin-bottom:12px}
