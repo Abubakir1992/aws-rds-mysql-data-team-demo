@@ -1,0 +1,43 @@
+#!/bin/bash
+set -euo pipefail
+# Asset and public configuration revision: ${revision}
+dnf -q -y install amazon-cloudwatch-agent
+systemctl enable --now amazon-ssm-agent
+install -d -m 0755 /opt/moto-test-viewer/web
+install -d -m 0750 /var/log/moto-test-viewer
+touch /var/log/moto-test-viewer/viewer.log
+chmod 0640 /var/log/moto-test-viewer/viewer.log
+for asset in serve.py web/index.html web/style.css web/viewer.mjs config.json; do
+  for attempt in 1 2 3 4 5; do
+    if aws s3api get-object --region '${region}' --bucket '${bucket}' --key "viewer/$asset" "/opt/moto-test-viewer/$asset" >/dev/null; then
+      break
+    fi
+    test "$attempt" != 5
+    sleep 6
+  done
+  chmod 0644 "/opt/moto-test-viewer/$asset"
+done
+cat > /etc/systemd/system/moto-test-viewer.service <<'UNIT'
+[Unit]
+Description=Motohaus synthetic contacts viewer, SSM loopback only
+After=network-online.target
+[Service]
+DynamicUser=true
+WorkingDirectory=/opt/moto-test-viewer
+ExecStart=/usr/bin/python3 /opt/moto-test-viewer/serve.py --config /opt/moto-test-viewer/config.json
+StandardOutput=append:/var/log/moto-test-viewer/viewer.log
+StandardError=null
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+Restart=on-failure
+[Install]
+WantedBy=multi-user.target
+UNIT
+cat >/opt/aws/amazon-cloudwatch-agent/etc/moto-viewer.json <<'JSON'
+{"agent":{"region":"${region}"},"logs":{"logs_collected":{"files":{"collect_list":[{"file_path":"/var/log/moto-test-viewer/viewer.log","log_group_name":"${log_group}","log_stream_name":"{instance_id}"}]}}}}
+JSON
+systemctl daemon-reload
+systemctl enable --now moto-test-viewer.service
+/opt/aws/amazon-cloudwatch-agent/bin/amazon-cloudwatch-agent-ctl -a fetch-config -m ec2 -s -c file:/opt/aws/amazon-cloudwatch-agent/etc/moto-viewer.json
