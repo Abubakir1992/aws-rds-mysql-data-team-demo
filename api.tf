@@ -78,7 +78,7 @@ locals {
 }
 data "archive_file" "app" {
   type        = "zip"
-  source_dir  = "${path.module}/app"
+  source_dir  = "${path.module}/build/bash-lambda"
   output_path = "${path.module}/.lambda.zip"
 }
 resource "aws_iam_role" "function" {
@@ -109,8 +109,8 @@ resource "aws_iam_role_policy" "function_vpc" {
 resource "aws_lambda_function" "app" {
   for_each           = local.functions
   function_name      = "${var.project}-${each.key}"
-  runtime            = "python3.12"
-  handler            = "main.${each.key}"
+  runtime            = "provided.al2023"
+  handler            = each.key
   filename           = data.archive_file.app.output_path
   source_code_hash   = data.archive_file.app.output_base64sha256
   kms_key_arn        = local.platform_key
