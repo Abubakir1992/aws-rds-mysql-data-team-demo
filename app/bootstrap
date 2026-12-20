@@ -1,0 +1,20 @@
+#!/bin/bash
+set -euo pipefail
+cd "${LAMBDA_TASK_ROOT:-$(dirname "$0")}"
+export PATH="$PWD/bin:$PATH"
+export LD_LIBRARY_PATH="$PWD/lib:${LD_LIBRARY_PATH:-}"
+api="http://${AWS_LAMBDA_RUNTIME_API:?}/2018-06-01/runtime"
+case "${_HANDLER:-}" in handle|web|intake|viewer) ;; *) curl -fsS -X POST "$api/init/error" -d '{"errorMessage":"Unknown Bash handler","errorType":"ConfigurationError"}'; exit 1;; esac
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+while true; do
+  curl -fsS -D "$tmp/headers" -o "$tmp/event" "$api/invocation/next"
+  id=$(awk 'tolower($1)=="lambda-runtime-aws-request-id:" {sub(/\r$/,"",$2); print $2}' "$tmp/headers")
+  [[ "$id" =~ ^[a-zA-Z0-9-]+$ ]] || exit 1
+  export _X_AMZN_TRACE_ID="$(awk 'tolower($1)=="lambda-runtime-trace-id:" {sub(/\r$/,"",$2); print $2}' "$tmp/headers")"
+  if bash "$PWD/handler.sh" "$_HANDLER" <"$tmp/event" >"$tmp/response" && jq -e 'type=="object" and (.statusCode|type=="number")' "$tmp/response" >/dev/null; then
+    curl -fsS -o /dev/null -X POST --data-binary @"$tmp/response" "$api/invocation/$id/response"
+  else
+    curl -fsS -o /dev/null -X POST -d '{"errorMessage":"Bash handler failed","errorType":"HandlerError"}' "$api/invocation/$id/error"
+  fi
+done
